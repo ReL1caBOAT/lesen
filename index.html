@@ -97,6 +97,10 @@ input{font-family:inherit;}
 .empty-shelf .big{font-size:52px;margin-bottom:16px;}
 .empty-shelf p{font-size:15px;letter-spacing:1px;margin-bottom:22px;}
 .empty-actions{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;}
+#dirReauthBar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:14px 18px 0;padding:12px 16px;
+  border:1px solid rgba(255,220,170,.28);border-radius:14px;background:rgba(60,40,20,.35);color:#e8d3ac;font-size:14px;}
+#dirReauthBar b{color:#f3e2bd;}
+#dirReauthBar .btn{padding:7px 14px;font-size:13px;}
 
 /* ============ 阅读器视图 ============ */
 #readerView{height:100%;display:flex;flex-direction:column;}
@@ -252,12 +256,22 @@ input{font-family:inherit;}
   </div>
   <div class="top-actions">
     <button class="btn" id="btnImportEbook">📚 导入电子书</button>
+    <button class="btn ghost" id="btnImportDir">📂 文件夹导入</button>
     <button class="btn ghost" id="btnNewAlbum">🖼️ 新建图片手账</button>
+    <button class="btn ghost" id="btnBackup">💾 备份</button>
+    <button class="btn ghost" id="btnRestore">📥 恢复</button>
   </div>
 </header>
 
 <!-- 书架视图 -->
-<main id="shelfView"><div id="shelfContent"></div></main>
+<main id="shelfView">
+  <div id="dirReauthBar" hidden>
+    <span>📂 上次选择的文件夹 <b id="dirReauthName"></b> 需要重新授权才能自动读取。</span>
+    <button class="btn" id="btnDirReauth">授权并导入</button>
+    <button class="btn ghost" id="btnDirReauthIgnore">忽略</button>
+  </div>
+  <div id="shelfContent"></div>
+</main>
 
 <!-- 阅读器视图 -->
 <main id="readerView" hidden>
@@ -320,6 +334,7 @@ input{font-family:inherit;}
 
 <input type="file" id="ebookInput" accept=".epub,.txt,.pdf" multiple hidden>
 <input type="file" id="albumFileInput" accept="image/*" multiple hidden>
+<input type="file" id="backupInput" accept="application/json,.json" hidden>
 
 <script>
 /* ==================== 数据层：IndexedDB ==================== */
@@ -330,10 +345,12 @@ const idbAvailable = (()=>{ try{ return !!indexedDB; }catch(e){ return false; } 
 function openDB(){
   if(_db) return Promise.resolve(_db);
   return new Promise((res, rej)=>{
-    const r = indexedDB.open('shelfDB', 3);
+    const r = indexedDB.open('shelfDB', 4);
     r.onupgradable = ()=>{
       if(!r.result.objectStoreNames.contains('books'))
         r.result.createObjectStore('books', {keyPath:'id'});
+      if(!r.result.objectStoreNames.contains('prefs'))
+        r.result.createObjectStore('prefs', {keyPath:'key'});
     };
     r.onsuccess = ()=>{ _db = r.result; res(_db); };
     r.onerror = ()=> rej(r.error);
@@ -372,6 +389,29 @@ const DB = {
       await new Promise((res, rej)=>{
         const t = db.transaction('books','readwrite');
         t.objectStore('books').delete(id);
+        t.oncomplete = ()=> res();
+        t.onerror = ()=> rej(t.error);
+      });
+    }catch(e){}
+  },
+  async getPref(key){
+    if(!idbAvailable) return null;
+    try{
+      const db = await openDB();
+      return await new Promise((res, rej)=>{
+        const q = db.transaction('prefs').objectStore('prefs').get(key);
+        q.onsuccess = ()=> res(q.result ? q.result.value : null);
+        q.onerror = ()=> rej(q.error);
+      });
+    }catch(e){ return null; }
+  },
+  async setPref(key, value){
+    if(!idbAvailable) return;
+    try{
+      const db = await openDB();
+      await new Promise((res, rej)=>{
+        const t = db.transaction('prefs','readwrite');
+        t.objectStore('prefs').put({key, value});
         t.oncomplete = ()=> res();
         t.onerror = ()=> rej(t.error);
       });
@@ -488,7 +528,7 @@ async function parseTXT(file){
   const lines = text.split(/\r?\n/);
   const chapRe = /^\s*(第[0-9零一二三四五六七八九十百千]+[章回卷节篇]|Chapter\s+\d+|序章|楔子|序言|前言|后记|尾声|番外)/;
   const chapters = [];
-  let cur = {title:'正文', paras:[]};
+  let cur = {title:'', paras:[]};
   for(const line of lines){
     if(chapRe.test(line) && line.trim().length < 40){
       if(cur.paras.length) chapters.push(cur);
@@ -623,10 +663,17 @@ async function loadPdfDoc(bytes){
 /* ---------- 文字书分页：按每页容量切分章节段落 ---------- */
 function paginateChapters(chapters, charsPerPage=430){
   const pages = [];
+  const isDefaultTitle = t => !t || t === '正文';
   for(const ch of chapters){
     const paras = ch.html.match(/<p>[\s\S]*?<\/p>/g) || [];
-    let buf = [], count = 0;
-    const flush = ()=>{ if(buf.length){ pages.push({title:ch.title, html:buf.join('')}); buf=[]; count=0; } };
+    let buf = [], count = 0, firstPage = true;
+    const flush = ()=>{
+      if(!buf.length) return;
+      // 真实章名只在章节首页显示；无标题/占位标题一律不渲染
+      const title = (!isDefaultTitle(ch.title) && firstPage) ? ch.title : '';
+      pages.push({title, html:buf.join('')});
+      buf = []; count = 0; firstPage = false;
+    };
     for(const p of paras){
       const len = p.replace(/<[^>]+>/g,'').length;
       if(count + len > charsPerPage && buf.length) flush();
@@ -634,37 +681,45 @@ function paginateChapters(chapters, charsPerPage=430){
     }
     flush();
   }
-  if(!pages.length) pages.push({title:'正文', html:'<p>（空内容）</p>'});
+  if(!pages.length) pages.push({title:'', html:'<p>（空内容）</p>'});
   return pages;
 }
 
 /* ==================== 导入电子书 ==================== */
+async function parseEbookFile(file){
+  const ext = (file.name.split('.').pop()||'').toLowerCase();
+  if(ext === 'epub'){
+    const data = await parseEPUB(file);
+    return {id:uid(), kind:'book', title:data.title, author:data.author, createdAt:Date.now(),
+      pages:paginateChapters(data.chapters), chapters:data.chapters};
+  }
+  if(ext === 'txt'){
+    const data = await parseTXT(file);
+    return {id:uid(), kind:'book', title:data.title, author:data.author, createdAt:Date.now(),
+      pages:paginateChapters(data.chapters), chapters:data.chapters};
+  }
+  if(ext === 'pdf'){
+    const parsed = await parsePDFForShelf(file);
+    return {id:uid(), kind:'pdf', title:file.name.replace(/\.[^.]+$/,'').trim()||'未命名 PDF',
+      author:'', createdAt:Date.now(), pdfBytes:parsed.bytes, numPages:parsed.numPages,
+      ratio:parsed.ratio, pages:parsed.pages};
+  }
+  return null;
+}
+/* 按书名+类型+页数判断是否已在架上，避免重复导入 */
+function alreadyOnShelf(book){
+  return books.some(b => b.title === book.title && b.kind === book.kind && b.pages.length === book.pages.length);
+}
 async function importEbooks(fileList){
   const files = Array.from(fileList||[]);
   if(!files.length) return;
   const btn = $('btnImportEbook'); btn.disabled = true;
-  let ok = 0, fail = 0;
+  let ok = 0, fail = 0, dup = 0;
   for(const file of files){
     try{
-      const ext = (file.name.split('.').pop()||'').toLowerCase();
-      let book;
-      if(ext === 'epub'){
-        const data = await parseEPUB(file);
-        book = {id:uid(), kind:'book', title:data.title, author:data.author, createdAt:Date.now(),
-          pages:paginateChapters(data.chapters), chapters:data.chapters};
-      }else if(ext === 'txt'){
-        const data = await parseTXT(file);
-        book = {id:uid(), kind:'book', title:data.title, author:data.author, createdAt:Date.now(),
-          pages:paginateChapters(data.chapters), chapters:data.chapters};
-      }else if(ext === 'pdf'){
-        const parsed = await parsePDFForShelf(file);
-        book = {id:uid(), kind:'pdf', title:file.name.replace(/\.[^.]+$/,'').trim()||'未命名 PDF',
-          author:'', createdAt:Date.now(), pdfBytes:parsed.bytes, numPages:parsed.numPages,
-          ratio:parsed.ratio, pages:parsed.pages};
-      }else{
-        fail++; continue;
-      }
-      // 书脊配色：文字书按标题哈希沉稳色，PDF 深蓝灰
+      const book = await parseEbookFile(file);
+      if(!book){ fail++; continue; }
+      if(alreadyOnShelf(book)){ dup++; continue; }
       book.cover = spineColorFor(book);
       await DB.put(book);
       books.push(book);
@@ -675,7 +730,22 @@ async function importEbooks(fileList){
   }
   btn.disabled = false;
   renderShelf();
-  if(fail) alert(`成功导入 ${ok} 本，${fail} 本解析失败（格式不受支持或文件损坏）。`);
+  const msg = `成功导入 ${ok} 本${dup ? `，跳过已存在 ${dup} 本` : ''}${fail ? `，${fail} 本解析失败` : ''}。`;
+  if(fail || dup) alert(msg);
+}
+
+async function buildAlbumBook(name, files){
+  const pages = []; let first = null;
+  for(let i=0;i<files.length;i++){
+    const img = await readImageFile(files[i]);
+    pages.push({id:uid(), src:img.src, w:img.w, h:img.h, landscape:img.w>img.h});
+    if(i===0) first = img;
+  }
+  const color = await sampleColor(first.src);
+  const tpl = {ratio:first.w/first.h, spine:color.rgb, text:color.text, bg:color.rgb};
+  const book = {id:uid(), kind:'album', title:name, author:'', createdAt:Date.now(), tpl, pages};
+  book.cover = {spine:color.rgb, text:color.text};
+  return book;
 }
 
 function hashStr(s){ let h=0; for(let i=0;i<s.length;i++){ h=(h*31 + s.charCodeAt(i))|0; } return Math.abs(h); }
@@ -697,7 +767,8 @@ function renderShelf(){
     wrap.innerHTML = `
       <div class="empty-shelf">
         <div class="big">📚</div>
-        <p>书架还空着，导入电子书或新建图片手账开始吧</p>
+        <p>书架还空着，导入电子书、整个文件夹，或新建图片手账开始吧</p>
+        <p class="hint">📌 书籍与手账保存在本浏览器本地，刷新不丢；若浏览器自动清理站点数据，请定期点「💾 备份」留存。</p>
         <div class="empty-actions">
           <button class="btn" onclick="document.getElementById('ebookInput').click()">📚 导入电子书</button>
           <button class="btn ghost" onclick="openAlbumModal()">🖼️ 新建图片手账</button>
@@ -788,6 +859,9 @@ async function openReader(id){
   $('btnToc').hidden = current.kind !== 'book';
   $('btnImportEbook').hidden = true;
   $('btnNewAlbum').hidden = true;
+  $('btnImportDir').hidden = true;
+  $('btnBackup').hidden = true;
+  $('btnRestore').hidden = true;
   fitBook();
   applyLamp();
   renderSpread();
@@ -802,6 +876,9 @@ function backToShelf(){
   $('topbar').hidden = false;
   $('btnImportEbook').hidden = false;
   $('btnNewAlbum').hidden = false;
+  $('btnImportDir').hidden = false;
+  $('btnBackup').hidden = false;
+  $('btnRestore').hidden = false;
 }
 $('btnBack').onclick = backToShelf;
 
@@ -1048,16 +1125,7 @@ $('btnAlbumCreate').onclick = async ()=>{
   const name = $('albumTitle').value.trim() || pickedAlbumFiles[0].name.replace(/\.[^.]+$/,'') || '未命名手账';
   $('btnAlbumCreate').disabled = true;
   try{
-    const pages = []; let first = null;
-    for(let i=0;i<pickedAlbumFiles.length;i++){
-      const img = await readImageFile(pickedAlbumFiles[i]);
-      pages.push({id:uid(), src:img.src, w:img.w, h:img.h, landscape:img.w>img.h});
-      if(i===0) first = img;
-    }
-    const color = await sampleColor(first.src);
-    const tpl = {ratio:first.w/first.h, spine:color.rgb, text:color.text, bg:color.rgb};
-    const book = {id:uid(), kind:'album', title:name, author:'', createdAt:Date.now(), tpl, pages};
-    book.cover = {spine:color.rgb, text:color.text};
+    const book = await buildAlbumBook(name, pickedAlbumFiles);
     await DB.put(book);
     books.push(book);
     closeAlbumModal();
@@ -1072,10 +1140,145 @@ $('btnAddPages').onclick = ()=>{ albumMode='append'; $('albumFileInput').click()
 $('btnImportEbook').onclick = ()=> $('ebookInput').click();
 $('ebookInput').onchange = e=>{ importEbooks(e.target.files); e.target.value=''; };
 
+/* ==================== 文件夹批量导入 ==================== */
+const FS_SUPPORTED = (typeof window !== 'undefined') && ('showDirectoryPicker' in window);
+const EBOOK_EXT = ['epub','txt','pdf'];
+const IMG_EXT = ['png','jpg','jpeg','webp','gif','bmp','avif'];
+let pendingDirHandle = null;
+
+async function collectDir(dirHandle, accum){
+  for await (const entry of dirHandle.values()){
+    if(entry.kind === 'directory'){ await collectDir(entry, accum); continue; }
+    const file = await entry.getFile();
+    const ext = (file.name.split('.').pop()||'').toLowerCase();
+    accum.push({file, ext});
+  }
+}
+
+async function importFromDirectory(dirHandle){
+  const items = [];
+  await collectDir(dirHandle, items);
+  const ebookItems = items.filter(i => EBOOK_EXT.includes(i.ext));
+  const imgItems = items.filter(i => IMG_EXT.includes(i.ext));
+  let ok = 0, dup = 0, fail = 0;
+  for(const it of ebookItems){
+    try{
+      const book = await parseEbookFile(it.file);
+      if(!book){ fail++; continue; }
+      if(alreadyOnShelf(book)){ dup++; continue; }
+      book.cover = spineColorFor(book);
+      await DB.put(book); books.push(book); ok++;
+    }catch(e){ console.error(e); fail++; }
+  }
+  if(imgItems.length){
+    try{
+      const imgFiles = imgItems.map(i=>i.file).sort((a,b)=>a.name.localeCompare(b.name,'zh'));
+      const album = await buildAlbumBook(dirHandle.name || '图片手账', imgFiles);
+      if(alreadyOnShelf(album)){ dup++; }
+      else{ await DB.put(album); books.push(album); ok++; }
+    }catch(e){ console.error(e); fail++; }
+  }
+  renderShelf();
+  return {ok, dup, fail, total: items.length};
+}
+
+async function chooseDirectory(){
+  if(!FS_SUPPORTED){ alert('当前浏览器不支持选择文件夹，请用「导入电子书」多选文件（推荐 Chrome / Edge）。'); return; }
+  try{
+    const handle = await window.showDirectoryPicker({mode:'read'});
+    await DB.setPref('lastDir', handle);
+    pendingDirHandle = null;
+    $('dirReauthBar').hidden = true;
+    const r = await importFromDirectory(handle);
+    alert(`已扫描文件夹《${handle.name}》：导入 ${r.ok} 本${r.dup?`，跳过已存在 ${r.dup} 本`:''}${r.fail?`，失败 ${r.fail} 本`:''}。`);
+  }catch(e){ if(e && e.name !== 'AbortError') console.error(e); }
+}
+
+function showDirReauthBar(name){
+  $('dirReauthName').textContent = `《${name}》`;
+  $('dirReauthBar').hidden = false;
+}
+async function reauthLastDir(){
+  if(!pendingDirHandle) return;
+  const dirName = pendingDirHandle.name || '上次的文件夹';
+  try{
+    const state = await pendingDirHandle.requestPermission({mode:'read'});
+    if(state !== 'granted') return;
+    const r = await importFromDirectory(pendingDirHandle);
+    pendingDirHandle = null; $('dirReauthBar').hidden = true;
+    alert(`已扫描《${dirName}》：导入 ${r.ok} 本${r.dup?`，跳过 ${r.dup} 本`:''}。`);
+  }catch(e){ console.error(e); }
+}
+
+async function resumeLastDirectory(){
+  const handle = await DB.getPref('lastDir');
+  if(!handle) return;
+  let state = 'prompt';
+  try{ state = await handle.queryPermission({mode:'read'}); }catch(e){ return; }
+  if(state === 'granted'){
+    try{ await importFromDirectory(handle); }catch(e){ console.error(e); }
+  }else{
+    pendingDirHandle = handle;
+    showDirReauthBar(handle.name || '上次的文件夹');
+  }
+}
+
+$('btnImportDir').onclick = chooseDirectory;
+$('btnDirReauth').onclick = reauthLastDir;
+$('btnDirReauthIgnore').onclick = ()=>{ pendingDirHandle = null; $('dirReauthBar').hidden = true; };
+
+/* ==================== 备份 / 恢复 ==================== */
+function u8ToBase64(u8){
+  let bin = ''; const CH = 0x8000;
+  for(let i=0;i<u8.length;i+=CH){ bin += String.fromCharCode.apply(null, u8.subarray(i,i+CH)); }
+  return btoa(bin);
+}
+function base64ToU8(b64){
+  const bin = atob(b64); const u8 = new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++) u8[i] = bin.charCodeAt(i);
+  return u8;
+}
+function backupBooks(){
+  if(!books.length){ alert('书架是空的，没有可备份的内容。'); return; }
+  const payload = {app:'shelf-reader', version:1, exportedAt:Date.now(),
+    books: books.map(b => {
+      const c = structuredClone(b);
+      if(c.pdfBytes instanceof Uint8Array) c.pdfBytes = {__u8: u8ToBase64(c.pdfBytes)};
+      return c;
+    }) };
+  const blob = new Blob([JSON.stringify(payload)], {type:'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `书架备份_${new Date().toISOString().slice(0,10)}.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+async function restoreBooks(file){
+  try{
+    const text = await file.text();
+    const payload = JSON.parse(text);
+    const list = Array.isArray(payload) ? payload : payload.books;
+    if(!Array.isArray(list)) throw new Error('备份文件格式不正确');
+    let ok = 0, dup = 0;
+    for(const b of list){
+      if(b.pdfBytes && b.pdfBytes.__u8) b.pdfBytes = base64ToU8(b.pdfBytes.__u8);
+      if(alreadyOnShelf(b)){ dup++; continue; }
+      b.id = uid();
+      await DB.put(b); books.push(b); ok++;
+    }
+    renderShelf();
+    alert(`恢复完成：导入 ${ok} 本${dup?`，跳过已存在 ${dup} 本`:''}。`);
+  }catch(e){ alert('恢复失败：' + e.message); }
+}
+$('btnBackup').onclick = backupBooks;
+$('btnRestore').onclick = ()=> $('backupInput').click();
+$('backupInput').onchange = e=>{ const f = e.target.files[0]; if(f) restoreBooks(f); e.target.value=''; };
+
 /* ==================== 启动 ==================== */
 (async function init(){
   try{ books = await DB.all(); }catch(e){ books = []; }
   renderShelf();
+  resumeLastDirectory();
 })();
 </script>
 </body>
