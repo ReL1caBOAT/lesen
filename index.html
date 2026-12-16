@@ -1,0 +1,1034 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>书架阅读器 · 电子书与手账</title>
+<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Serif+SC:wght@400;600;700;900&family=Noto+Sans+SC:wght@300;400;500;700&display=swap">
+<script src="https://fastly.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<script src="https://fastly.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+<style>
+/* ============ 基础 ============ */
+*{margin:0;padding:0;box-sizing:border-box;}
+:root{
+  --wood-dark:#241710;
+  --wood:#3a2618;
+  --paper:#f7f1e3;
+  --ink:#3a2c1e;
+  --cream:#f3e9d2;
+}
+html,body{height:100%;}
+body{
+  font-family:'Noto Serif SC','Noto Sans SC',serif;
+  background:radial-gradient(1200px 800px at 50% 20%, #4a3222 0%, #2b1c12 55%, #1d120b 100%);
+  color:var(--cream);
+  overflow:hidden;
+}
+button{font-family:inherit;cursor:pointer;border:none;}
+input{font-family:inherit;}
+[hidden]{display:none !important;}
+
+/* ============ 顶部栏 ============ */
+.topbar{
+  height:64px;display:flex;align-items:center;justify-content:space-between;
+  padding:0 28px;background:linear-gradient(180deg,#2f1e13, #241710);
+  border-bottom:1px solid rgba(255,220,170,.12);
+  box-shadow:0 4px 18px rgba(0,0,0,.4);
+  position:relative;z-index:20;
+}
+.brand{display:flex;align-items:center;gap:12px;}
+.brand .logo{
+  width:34px;height:34px;border-radius:8px;
+  background:linear-gradient(135deg,#c89b5a,#8a5a2e);
+  display:flex;align-items:center;justify-content:center;font-size:18px;
+}
+.brand h1{font-size:19px;font-weight:700;letter-spacing:2px;}
+.brand small{font-size:12px;color:#b89a76;margin-left:6px;letter-spacing:1px;}
+.top-actions{display:flex;gap:12px;}
+.btn{
+  padding:10px 18px;border-radius:10px;font-size:14px;letter-spacing:1px;
+  background:linear-gradient(135deg,#d9a85f,#a9743a);color:#fff;
+  box-shadow:0 3px 10px rgba(0,0,0,.35);transition:transform .15s, filter .15s;
+}
+.btn:hover{filter:brightness(1.1);transform:translateY(-1px);}
+.btn.ghost{background:rgba(255,255,255,.08);color:var(--cream);box-shadow:none;border:1px solid rgba(255,220,170,.25);}
+.btn.ghost:hover{background:rgba(255,255,255,.15);}
+.btn:disabled{opacity:.5;cursor:wait;}
+
+/* ============ 书架视图 ============ */
+#shelfView{height:calc(100% - 64px);overflow-y:auto;padding:34px 40px 60px;}
+.shelf-row{
+  display:flex;align-items:flex-end;gap:14px;
+  padding:0 10px;min-height:300px;flex-wrap:wrap;
+}
+.shelf-board{
+  height:14px;margin:0 0 34px;
+  background:linear-gradient(180deg,#6b4527,#3a2413);
+  border-radius:3px;box-shadow:0 10px 18px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,220,170,.15);
+}
+.book-spine{
+  position:relative;width:62px;border-radius:6px 6px 3px 3px;
+  display:flex;flex-direction:column;align-items:center;justify-content:space-between;
+  padding:14px 0 10px;cursor:pointer;
+  box-shadow:inset -4px 0 8px rgba(0,0,0,.35), inset 3px 0 6px rgba(255,255,255,.12), 2px 4px 10px rgba(0,0,0,.45);
+  transition:transform .18s;
+}
+.book-spine:hover{transform:translateY(-8px);}
+.book-spine .spine-title{
+  writing-mode:vertical-rl;text-orientation:upright;
+  font-size:15px;font-weight:600;letter-spacing:3px;max-height:70%;
+  overflow:hidden;text-overflow:ellipsis;
+}
+.book-spine .spine-count{font-size:10px;opacity:.8;letter-spacing:1px;}
+.book-spine .spine-kind{
+  font-size:9px;letter-spacing:1px;opacity:.9;border:1px solid currentColor;
+  border-radius:3px;padding:1px 4px;margin-top:4px;
+}
+.book-spine .spine-band{position:absolute;top:18px;left:8px;right:8px;height:3px;border-radius:2px;opacity:.5;}
+.book-spine .spine-band.bottom{top:auto;bottom:18px;}
+.book-spine .spine-del{
+  position:absolute;top:-10px;right:-10px;width:24px;height:24px;border-radius:50%;
+  background:#b23b2e;color:#fff;font-size:13px;line-height:1;
+  display:none;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,.4);
+}
+.book-spine:hover .spine-del{display:flex;}
+
+.empty-shelf{width:100%;text-align:center;padding:70px 20px;color:#c9ab84;}
+.empty-shelf .big{font-size:52px;margin-bottom:16px;}
+.empty-shelf p{font-size:15px;letter-spacing:1px;margin-bottom:22px;}
+.empty-actions{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;}
+
+/* ============ 阅读器视图 ============ */
+#readerView{height:calc(100% - 64px);display:flex;flex-direction:column;}
+.reader-top{display:flex;align-items:center;justify-content:space-between;padding:14px 28px;gap:16px;}
+.reader-top .rt-title{font-size:17px;font-weight:700;letter-spacing:2px;}
+.reader-top .rt-meta{font-size:13px;color:#c9ab84;margin-left:12px;}
+.rt-left,.rt-right{display:flex;align-items:center;gap:12px;}
+
+.book-wrap{flex:1;display:flex;align-items:center;justify-content:center;padding:10px 60px 30px;position:relative;}
+.book{
+  position:relative;display:flex;perspective:2200px;
+  border-radius:6px;box-shadow:0 24px 34px rgba(0,0,0,.55);
+}
+/* 灯光主题：--page-bg 纸面 / --page-ink 墨色（稍灰的黑） */
+#readerView.lamp-reading{--page-bg:#f7f1e3;--page-ink:#3a332a;}
+#readerView.lamp-incandescent{--page-bg:#f3e6c8;--page-ink:#40351f;}
+#readerView.lamp-warm{--page-bg:#ecd9b4;--page-ink:#3d2f1c;}
+.page{
+  width:50%;height:100%;position:relative;overflow:hidden;
+  background:var(--page-bg,#f7f1e3);display:flex;align-items:center;justify-content:center;
+}
+.page.left{border-radius:6px 0 0 6px;box-shadow:inset -14px 0 24px rgba(80,50,20,.18);}
+.page.right{border-radius:0 6px 6px 0;box-shadow:inset 14px 0 24px rgba(80,50,20,.18);}
+.page .page-inner{width:100%;height:100%;padding:26px;display:flex;align-items:center;justify-content:center;}
+.page img{max-width:100%;max-height:100%;object-fit:contain;border-radius:3px;box-shadow:0 4px 14px rgba(60,40,20,.25);}
+.page.blank::after{content:"";position:absolute;inset:0;background:linear-gradient(135deg,#fbf5e8,#efe4cb);}
+
+/* 文字页排版 */
+.page.text-page .page-inner{display:block;overflow:hidden;}
+.text-page .chapter-title{font-size:16px;font-weight:700;text-align:center;margin-bottom:16px;letter-spacing:2px;color:var(--page-ink,#3a332a);}
+.text-page .chapter-body p{font-size:14.5px;line-height:1.95;text-align:justify;text-indent:2em;margin-bottom:10px;color:var(--page-ink,#3a332a);}
+.text-page .chapter-body img{max-width:100%;height:auto;margin:8px auto;display:block;}
+
+/* 跨页横图 */
+.spread-face{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:var(--page-bg,#f7f1e3);padding:26px;}
+.spread-face img{max-width:100%;max-height:100%;object-fit:contain;border-radius:4px;box-shadow:0 6px 18px rgba(60,40,20,.3);}
+
+/* 翻页纸片 */
+.leaf-layer{position:absolute;inset:0;pointer-events:none;z-index:5;}
+.leaf{position:absolute;inset:0;transform-style:preserve-3d;transform-origin:left center;
+  transition:transform .55s cubic-bezier(.3,.7,.3,1);will-change:transform;}
+.leaf .leaf-face{position:absolute;inset:0;backface-visibility:hidden;overflow:hidden;display:flex;align-items:center;justify-content:center;}
+.leaf .leaf-back{transform:rotateY(180deg);}
+.leaf .leaf-face img{max-width:100%;max-height:100%;object-fit:contain;}
+.leaf.shadow{box-shadow:-10px 0 24px rgba(0,0,0,.3);}
+.page-inner{will-change:transform;}
+
+/* 翻页按钮 */
+.nav-btn{
+  position:absolute;top:50%;transform:translateY(-50%);width:46px;height:46px;border-radius:50%;
+  background:rgba(255,255,255,.1);border:1px solid rgba(255,220,170,.3);color:var(--cream);
+  font-size:20px;z-index:10;transition:background .15s;
+}
+.nav-btn:hover{background:rgba(255,255,255,.22);}
+.nav-btn.prev{left:8px;}
+.nav-btn.next{right:8px;}
+
+/* 灯光控件 */
+.lamp-bar{display:flex;align-items:center;gap:8px;background:rgba(0,0,0,.22);padding:6px 10px;border-radius:12px;}
+.lamp-btn{
+  width:32px;height:32px;border-radius:8px;background:transparent;color:var(--cream);
+  font-size:15px;display:flex;align-items:center;justify-content:center;border:1px solid transparent;
+}
+.lamp-btn.active{background:rgba(217,168,95,.28);border-color:rgba(255,220,170,.4);}
+#lampBright{width:90px;accent-color:#d9a85f;cursor:pointer;}
+
+/* ============ 弹窗 ============ */
+.modal-mask{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:100;display:flex;align-items:center;justify-content:center;}
+.modal{
+  width:440px;max-width:92vw;background:linear-gradient(180deg,#3a2718,#2a1b10);
+  border:1px solid rgba(255,220,170,.2);border-radius:16px;padding:26px;box-shadow:0 24px 60px rgba(0,0,0,.6);
+}
+.modal h2{font-size:18px;letter-spacing:2px;margin-bottom:18px;}
+.modal label{display:block;font-size:13px;color:#c9ab84;margin:14px 0 8px;letter-spacing:1px;}
+.modal input[type=text]{
+  width:100%;padding:11px 14px;border-radius:10px;border:1px solid rgba(255,220,170,.25);
+  background:rgba(0,0,0,.25);color:var(--cream);font-size:15px;outline:none;
+}
+.modal .file-drop{
+  border:1.5px dashed rgba(255,220,170,.35);border-radius:12px;padding:26px 16px;
+  text-align:center;color:#c9ab84;font-size:14px;cursor:pointer;transition:background .15s;
+}
+.modal .file-drop:hover{background:rgba(255,255,255,.06);}
+.modal .file-drop .ic{font-size:30px;margin-bottom:8px;}
+.modal .hint{font-size:12px;color:#a98c66;line-height:1.7;margin-top:12px;}
+.modal .modal-actions{display:flex;justify-content:flex-end;gap:12px;margin-top:22px;}
+.pick-count{margin-top:8px;font-size:13px;color:#e6c98f;}
+
+/* 目录弹窗 */
+.toc-list{max-height:50vh;overflow-y:auto;margin-top:10px;}
+.toc-item{padding:11px 12px;border-radius:8px;cursor:pointer;font-size:14px;display:flex;justify-content:space-between;gap:10px;}
+.toc-item:hover{background:rgba(255,255,255,.08);}
+.toc-item .toc-page{font-size:12px;color:#c9ab84;}
+
+/* 滚动条 */
+::-webkit-scrollbar{width:10px;}
+::-webkit-scrollbar-thumb{background:#5a3d27;border-radius:5px;}
+::-webkit-scrollbar-track{background:transparent;}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">📖</div>
+    <h1>我的书架<small>电子书 · 手账 · 仿真翻页</small></h1>
+  </div>
+  <div class="top-actions">
+    <button class="btn" id="btnImportEbook">📚 导入电子书</button>
+    <button class="btn ghost" id="btnNewAlbum">🖼️ 新建图片手账</button>
+  </div>
+</header>
+
+<!-- 书架视图 -->
+<main id="shelfView"><div id="shelfContent"></div></main>
+
+<!-- 阅读器视图 -->
+<main id="readerView" hidden>
+  <div class="reader-top">
+    <div class="rt-left">
+      <button class="btn ghost" id="btnBack">← 返回书架</button>
+      <span class="rt-title" id="readerTitle"></span>
+      <span class="rt-meta" id="readerMeta"></span>
+    </div>
+    <div class="rt-right">
+      <div class="lamp-bar">
+        <button class="lamp-btn active" data-lamp="reading" title="阅读灯">📖</button>
+        <button class="lamp-btn" data-lamp="incandescent" title="白炽灯">💡</button>
+        <button class="lamp-btn" data-lamp="warm" title="暖光灯">🏮</button>
+        <input type="range" id="lampBright" min="30" max="100" value="100" title="灯光亮度">
+      </div>
+      <button class="btn ghost" id="btnToc" hidden>📑 目录</button>
+      <button class="btn ghost" id="btnAddPages" hidden>＋ 追加图片</button>
+    </div>
+  </div>
+  <div class="book-wrap" id="bookWrap">
+    <button class="nav-btn prev" id="btnPrev">‹</button>
+    <div class="book" id="book">
+      <div class="page left" id="pageLeft"></div>
+      <div class="page right" id="pageRight"></div>
+      <div class="leaf-layer" id="leafLayer"></div>
+    </div>
+    <button class="nav-btn next" id="btnNext">›</button>
+  </div>
+</main>
+
+<!-- 新建手账弹窗 -->
+<div class="modal-mask" id="albumModal" hidden>
+  <div class="modal">
+    <h2>新建图片手账本</h2>
+    <label>手账书名</label>
+    <input type="text" id="albumTitle" placeholder="给这本手账起个名字">
+    <label>导入图片（可多选）</label>
+    <div class="file-drop" id="albumDrop">
+      <div class="ic">🖼️</div>
+      <div>点击选择图片文件</div>
+      <div class="pick-count" id="albumPickCount">尚未选择图片</div>
+    </div>
+    <p class="hint">📌 首张图片将作为整本手账的页面模板，锁定页面比例与底色；后续导入的图片会自动按同一模板贴合，不可再调整版式。横图会自动平跨左右两页展开。</p>
+    <div class="modal-actions">
+      <button class="btn ghost" id="btnAlbumCancel">取消</button>
+      <button class="btn" id="btnAlbumCreate">创建手账</button>
+    </div>
+  </div>
+</div>
+
+<!-- 目录弹窗 -->
+<div class="modal-mask" id="tocModal" hidden>
+  <div class="modal">
+    <h2>目录</h2>
+    <div class="toc-list" id="tocList"></div>
+    <div class="modal-actions">
+      <button class="btn ghost" id="btnTocClose">关闭</button>
+    </div>
+  </div>
+</div>
+
+<input type="file" id="ebookInput" accept=".epub,.txt,.pdf" multiple hidden>
+<input type="file" id="albumFileInput" accept="image/*" multiple hidden>
+
+<script>
+/* ==================== 数据层：IndexedDB ==================== */
+let _db = null;
+let memBooks = [];
+const idbAvailable = (()=>{ try{ return !!indexedDB; }catch(e){ return false; } })();
+
+function openDB(){
+  if(_db) return Promise.resolve(_db);
+  return new Promise((res, rej)=>{
+    const r = indexedDB.open('shelfDB', 3);
+    r.onupgradable = ()=>{
+      if(!r.result.objectStoreNames.contains('books'))
+        r.result.createObjectStore('books', {keyPath:'id'});
+    };
+    r.onsuccess = ()=>{ _db = r.result; res(_db); };
+    r.onerror = ()=> rej(r.error);
+  });
+}
+const DB = {
+  async all(){
+    if(!idbAvailable) return memBooks.slice();
+    try{
+      const db = await openDB();
+      return await new Promise((res, rej)=>{
+        const q = db.transaction('books').objectStore('books').getAll();
+        q.onsuccess = ()=> res(q.result || []);
+        q.onerror = ()=> rej(q.error);
+      });
+    }catch(e){ return memBooks.slice(); }
+  },
+  async put(book){
+    memBooks = memBooks.filter(b=>b.id !== book.id).concat(book);
+    if(!idbAvailable) return;
+    try{
+      const db = await openDB();
+      await new Promise((res, rej)=>{
+        const t = db.transaction('books','readwrite');
+        t.objectStore('books').put(book);
+        t.oncomplete = ()=> res();
+        t.onerror = ()=> rej(t.error);
+      });
+    }catch(e){}
+  },
+  async del(id){
+    memBooks = memBooks.filter(b=>b.id !== id);
+    if(!idbAvailable) return;
+    try{
+      const db = await openDB();
+      await new Promise((res, rej)=>{
+        const t = db.transaction('books','readwrite');
+        t.objectStore('books').delete(id);
+        t.oncomplete = ()=> res();
+        t.onerror = ()=> rej(t.error);
+      });
+    }catch(e){}
+  }
+};
+
+/* ==================== 状态 ==================== */
+let books = [];
+let current = null;
+let spreads = [];
+let spreadIndex = 0;
+let animating = false;
+let pickedAlbumFiles = [];
+let albumMode = 'create';   // create | append
+
+const $ = id=> document.getElementById(id);
+const uid = ()=> 'b_' + Date.now().toString(36) + Math.random().toString(36).slice(2,7);
+
+/* pdf.js worker */
+if(window.pdfjsLib){
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://fastly.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+}
+
+/* ==================== 工具 ==================== */
+function escapeHtml(s){
+  return String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function shade(rgb, amt){
+  const m = rgb.match(/\d+/g);
+  if(!m) return rgb;
+  const f = v=> Math.max(0,Math.min(255, +v + amt));
+  return `rgb(${f(m[0])},${f(m[1])},${f(m[2])})`;
+}
+function readImageFile(file){
+  return new Promise((res, rej)=>{
+    const reader = new FileReader();
+    reader.onload = ()=>{
+      const dataUrl = reader.result;
+      const img = new Image();
+      img.onload = ()=> res({src:dataUrl, w:img.naturalWidth, h:img.naturalHeight});
+      img.onerror = rej;
+      img.src = dataUrl;
+    };
+    reader.onerror = rej;
+    reader.readAsDataURL(file);
+  });
+}
+function sampleColor(dataUrl){
+  return new Promise(res=>{
+    const img = new Image();
+    img.onload = ()=>{
+      const s = 16;
+      const c = document.createElement('canvas');
+      c.width = s; c.height = s;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(img,0,0,s,s);
+      let d;
+      try{ d = ctx.getImageData(0,0,s,s).data; }catch(e){ return res({rgb:'#8a5a3a', text:'#f3e9d2'}); }
+      let r=0,g=0,b=0,n=0;
+      for(let i=0;i<d.length;i+=4){ r+=d[i]; g+=d[i+1]; b+=d[i+2]; n++; }
+      r=Math.round(r/n); g=Math.round(g/n); b=Math.round(b/n);
+      res({rgb:`rgb(${r},${g},${b})`, text:(r*0.299+g*0.587+b*0.114)>150?'#3a2413':'#f3e9d2'});
+    };
+    img.onerror = ()=> res({rgb:'#8a5a3a', text:'#f3e9d2'});
+    img.src = dataUrl;
+  });
+}
+
+/* ==================== 编码解码 ==================== */
+function normalizeEncoding(enc){
+  if(!enc) return null;
+  enc = enc.toLowerCase();
+  if(['gb2312','gbk','x-gbk','cp936','ms936'].includes(enc)) return 'gb18030';
+  if(enc==='utf8') return 'utf-8';
+  if(enc==='cp950'||enc==='windows-950') return 'big5';
+  return enc;
+}
+/* 从文件头 XML meta 声明中探测编码 */
+function detectDeclaredEncoding(bytes){
+  const head = new TextDecoder('utf-8',{fatal:false}).decode(bytes.subarray(0, Math.min(1024, bytes.length)));
+  const m = head.match(/encoding\s*=\s*["']?([\w-]+)/i) || head.match(/charset\s*=\s*["']?([\w-]+)/i);
+  return m ? normalizeEncoding(m[1]) : null;
+}
+/* 无声明编码时：BOM 识别 → UTF-8 严格校验 → 回退 GB18030 / Big5 */
+function decodeAuto(buf){
+  const b = new Uint8Array(buf);
+  if(b.length>=3 && b[0]===0xEF && b[1]===0xBB && b[2]===0xBF)
+    return new TextDecoder('utf-8').decode(b.subarray(3));
+  if(b.length>=2 && b[0]===0xFF && b[1]===0xFE)
+    return new TextDecoder('utf-16le').decode(b.subarray(2));
+  if(b.length>=2 && b[0]===0xFE && b[1]===0xFF)
+    return new TextDecoder('utf-16be').decode(b.subarray(2));
+  try{
+    return new TextDecoder('utf-8',{fatal:true}).decode(buf);
+  }catch(e){
+    try{ return new TextDecoder('gb18030').decode(buf); }
+    catch(e2){ try{ return new TextDecoder('big5').decode(buf); }catch(e3){ return new TextDecoder('utf-8').decode(buf); } }
+  }
+}
+async function decodeZipText(zipFile){
+  const buf = await zipFile.arrayBuffer();
+  const enc = detectDeclaredEncoding(new Uint8Array(buf));
+  if(enc){
+    try{ return new TextDecoder(enc).decode(buf); }catch(e){}
+  }
+  return decodeAuto(buf);
+}
+
+/* ==================== 电子书解析 ==================== */
+/* ---------- TXT ---------- */
+async function parseTXT(file){
+  const text = decodeAuto(await file.arrayBuffer());
+  const lines = text.split(/\r?\n/);
+  const chapRe = /^\s*(第[0-9零一二三四五六七八九十百千]+[章回卷节篇]|Chapter\s+\d+|序章|楔子|序言|前言|后记|尾声|番外)/;
+  const chapters = [];
+  let cur = {title:'正文', paras:[]};
+  for(const line of lines){
+    if(chapRe.test(line) && line.trim().length < 40){
+      if(cur.paras.length) chapters.push(cur);
+      cur = {title:line.trim(), paras:[]};
+    }else if(line.trim()){
+      cur.paras.push(line.trim());
+    }
+  }
+  if(cur.paras.length) chapters.push(cur);
+  const chHtml = chapters.map(c=>({title:c.title, html:c.paras.map(p=>`<p>${escapeHtml(p)}</p>`).join('')}));
+  return {title:file.name.replace(/\.[^.]+$/,'').trim()||'未命名小说', author:'', chapters:chHtml};
+}
+
+/* ---------- EPUB ---------- */
+async function parseEPUB(file){
+  const buf = await file.arrayBuffer();
+  const zip = await JSZip.loadAsync(buf);
+  const containerFile = zip.file('META-INF/container.xml');
+  if(!containerFile) throw new Error('EPUB 结构无法识别');
+  const container = await decodeZipText(containerFile);
+  const opfHref = decodeURIComponent((container.match(/<rootfile[^>]*full-path="([^"]+)"/i)||[])[1]||'');
+  const opfFile = zip.file(opfHref);
+  if(!opfFile) throw new Error('EPUB 结构无法识别');
+  const opf = await decodeZipText(opfFile);
+  const baseDir = opfHref.includes('/') ? opfHref.slice(0, opfHref.lastIndexOf('/')+1) : '';
+
+  const manifest = {};
+  opf.replace(/<item\b[^>]*\/?>/g, tag=>{
+    const id=(tag.match(/id="([^"]+)"/)||[])[1];
+    const href=(tag.match(/href="([^"]+)"/)||[])[1];
+    if(id) manifest[id]={href:href?decodeURIComponent(href):''};
+    return '';
+  });
+  const spineIds = [...opf.matchAll(/<itemref\b[^>]*idref="([^"]+)"/g)].map(m=>m[1]);
+
+  const imgCache = {};
+  const norm = p=> p.startsWith('/') ? p.slice(1) : p;
+  const chapters = [];
+  for(const idref of spineIds){
+    const item = manifest[idref]; if(!item) continue;
+    const f = zip.file(baseDir + norm(item.href));
+    if(!f) continue;
+    const html = await decodeZipText(f);
+    const doc = new DOMParser().parseFromString(html, 'application/xhtml+xml');
+    const body = doc.body;
+    for(const img of body.querySelectorAll('img')){
+      const src = decodeURIComponent(img.getAttribute('src')||'');
+      const key = baseDir + norm(src);
+      if(!imgCache[key]){
+        const imf = zip.file(key);
+        if(imf){
+          const b64 = await imf.async('base64');
+          const ext = (src.match(/\.(png|jpe?g|gif|webp)/i)||[])[1]||'png';
+          imgCache[key] = `data:image/${ext.replace('jpg','jpeg')};base64,${b64}`;
+        }
+      }
+      if(imgCache[key]) img.setAttribute('src', imgCache[key]);
+    }
+    const title = (doc.querySelector('title')||{}).textContent?.trim() || `第 ${chapters.length+1} 章`;
+    chapters.push({title, html:body.innerHTML});
+  }
+  if(!chapters.length) throw new Error('EPUB 中未找到正文章节');
+  const title = (opf.match(/<dc:title[^>]*>([^<]+)<\/dc:title>/)||[])[1]||file.name.replace(/\.[^.]+$/,'');
+  const author = (opf.match(/<dc:creator[^>]*>([^<]+)<\/dc:creator>/)||[])[1]||'';
+  return {title:title.trim(), author:author.trim(), chapters};
+}
+
+/* ---------- PDF：优先提取文字层，内嵌图片导出 PNG；无内容页按需渲染 ---------- */
+async function parsePDFForShelf(file){
+  const raw = await file.arrayBuffer();
+  const bytes = raw.slice(0);
+  const pdf = await pdfjsLib.getDocument({data:raw}).promise;
+  const first = await pdf.getPage(1);
+  const vp0 = first.getViewport({scale:1});
+  const ratio = vp0.width/vp0.height;
+  const pages = [];
+  const imgMap = new Map();
+  const OPS = pdfjsLib.OPS;
+  for(let n=1;n<=pdf.numPages;n++){
+    const page = await pdf.getPage(n);
+    let textHtml = '', images = [];
+    try{ textHtml = textItemsToHtml(await page.getTextContent()); }catch(e){}
+    try{
+      const opList = await page.getOperatorList();
+      images = extractPdfImages(page, opList, OPS, imgMap);
+    }catch(e){}
+    const needRender = !textHtml && !images.length;
+    pages.push({id:uid(), title:`第 ${n} 页`, html:textHtml, images, needRender, pageNum:n});
+  }
+  return {bytes, numPages:pdf.numPages, ratio, pages};
+}
+
+function textItemsToHtml(tc){
+  let lastY = null, lines = [], line = '';
+  for(const item of tc.items){
+    if(!item.str) continue;
+    const y = item.transform[5];
+    if(lastY !== null && Math.abs(y-lastY) > 2){ lines.push(line); line=''; }
+    line += item.str; lastY = y;
+  }
+  if(line) lines.push(line);
+  return lines.filter(l=>l.trim()).map(l=>`<p>${escapeHtml(l.trim())}</p>`).join('');
+}
+
+function extractPdfImages(page, opList, OPS, imgMap){
+  const out = [];
+  for(let i=0;i<opList.fnArray.length;i++){
+    if(opList.fnArray[i] !== OPS.paintImage) continue;
+    const objId = opList.argsArray[i][0];
+    if(imgMap.has(objId)){ out.push(imgMap.get(objId)); continue; }
+    const obj = page.objs.get(objId);
+    if(!obj || !obj.width || !obj.height || !obj.data) continue;
+    try{
+      const c = document.createElement('canvas');
+      c.width = obj.width; c.height = obj.height;
+      const ctx = c.getContext('2d');
+      const arr = obj.data instanceof Uint8ClampedArray ? obj.data : new Uint8ClampedArray(obj.data);
+      ctx.putImageData(new ImageData(arr, obj.width, obj.height), 0, 0);
+      const png = c.toDataURL('image/png');
+      imgMap.set(objId, png); out.push(png);
+    }catch(e){}
+  }
+  return out;
+}
+
+/* 打开书架后按需加载 PDF 文档（供无文字页 canvas 渲染） */
+async function loadPdfDoc(bytes){
+  const pdf = await pdfjsLib.getDocument({data:bytes.slice(0)}).promise;
+  return pdf;
+}
+
+/* ---------- 文字书分页：按每页容量切分章节段落 ---------- */
+function paginateChapters(chapters, charsPerPage=430){
+  const pages = [];
+  for(const ch of chapters){
+    const paras = ch.html.match(/<p>[\s\S]*?<\/p>/g) || [];
+    let buf = [], count = 0;
+    const flush = ()=>{ if(buf.length){ pages.push({title:ch.title, html:buf.join('')}); buf=[]; count=0; } };
+    for(const p of paras){
+      const len = p.replace(/<[^>]+>/g,'').length;
+      if(count + len > charsPerPage && buf.length) flush();
+      buf.push(p); count += len;
+    }
+    flush();
+  }
+  if(!pages.length) pages.push({title:'正文', html:'<p>（空内容）</p>'});
+  return pages;
+}
+
+/* ==================== 导入电子书 ==================== */
+async function importEbooks(fileList){
+  const files = Array.from(fileList||[]);
+  if(!files.length) return;
+  const btn = $('btnImportEbook'); btn.disabled = true;
+  let ok = 0, fail = 0;
+  for(const file of files){
+    try{
+      const ext = (file.name.split('.').pop()||'').toLowerCase();
+      let book;
+      if(ext === 'epub'){
+        const data = await parseEPUB(file);
+        book = {id:uid(), kind:'book', title:data.title, author:data.author, createdAt:Date.now(),
+          pages:paginateChapters(data.chapters), chapters:data.chapters};
+      }else if(ext === 'txt'){
+        const data = await parseTXT(file);
+        book = {id:uid(), kind:'book', title:data.title, author:data.author, createdAt:Date.now(),
+          pages:paginateChapters(data.chapters), chapters:data.chapters};
+      }else if(ext === 'pdf'){
+        const parsed = await parsePDFForShelf(file);
+        book = {id:uid(), kind:'pdf', title:file.name.replace(/\.[^.]+$/,'').trim()||'未命名 PDF',
+          author:'', createdAt:Date.now(), pdfBytes:parsed.bytes, numPages:parsed.numPages,
+          ratio:parsed.ratio, pages:parsed.pages};
+      }else{
+        fail++; continue;
+      }
+      // 书脊配色：文字书按标题哈希沉稳色，PDF 深蓝灰
+      book.cover = spineColorFor(book);
+      await DB.put(book);
+      books.push(book);
+      ok++;
+    }catch(err){
+      console.error(err); fail++;
+    }
+  }
+  btn.disabled = false;
+  renderShelf();
+  if(fail) alert(`成功导入 ${ok} 本，${fail} 本解析失败（格式不受支持或文件损坏）。`);
+}
+
+function hashStr(s){ let h=0; for(let i=0;i<s.length;i++){ h=(h*31 + s.charCodeAt(i))|0; } return Math.abs(h); }
+const BOOK_PALETTE = ['#5a6e7a','#6b5a43','#5e6b52','#6a4f5a','#4f5a72','#74604a'];
+function spineColorFor(book){
+  if(book.kind === 'pdf') return {spine:'#465563', text:'#f3e9d2'};
+  if(book.kind === 'album' && book.tpl) return {spine:book.tpl.spine, text:book.tpl.text};
+  const c = BOOK_PALETTE[hashStr(book.title) % BOOK_PALETTE.length];
+  return {spine:c, text:'#f3e9d2'};
+}
+
+/* ==================== 书架渲染 ==================== */
+function kindLabel(kind){
+  return kind==='album' ? '手账' : kind==='pdf' ? 'PDF' : '小说';
+}
+function renderShelf(){
+  const wrap = $('shelfContent');
+  if(!books.length){
+    wrap.innerHTML = `
+      <div class="empty-shelf">
+        <div class="big">📚</div>
+        <p>书架还空着，导入电子书或新建图片手账开始吧</p>
+        <div class="empty-actions">
+          <button class="btn" onclick="document.getElementById('ebookInput').click()">📚 导入电子书</button>
+          <button class="btn ghost" onclick="openAlbumModal()">🖼️ 新建图片手账</button>
+        </div>
+      </div>`;
+    return;
+  }
+  const row = document.createElement('div');
+  row.className = 'shelf-row';
+  books.forEach((b, idx)=>{
+    const cover = b.cover || spineColorFor(b);
+    const spine = document.createElement('div');
+    spine.className = 'book-spine';
+    spine.style.height = (220 + (idx % 4) * 16) + 'px';
+    spine.style.background = `linear-gradient(180deg, ${cover.spine}, ${shade(cover.spine,-18)})`;
+    spine.style.color = cover.text;
+    const sub = b.kind==='album' ? `${b.pages.length} 页` : `${b.pages.length} 页`;
+    spine.innerHTML = `
+      <div class="spine-band"></div>
+      <div class="spine-title" title="${escapeHtml(b.title)}">${escapeHtml(b.title)}</div>
+      <div class="spine-kind">${kindLabel(b.kind)}</div>
+      <div class="spine-count">${sub}</div>
+      <div class="spine-band bottom"></div>
+      <button class="spine-del" title="删除">✕</button>`;
+    spine.querySelector('.spine-del').onclick = (e)=>{
+      e.stopPropagation();
+      if(confirm(`确定删除《${b.title}》吗？此操作不可恢复。`)) deleteBook(b.id);
+    };
+    spine.onclick = ()=> openReader(b.id);
+    row.appendChild(spine);
+  });
+  wrap.innerHTML = '';
+  wrap.appendChild(row);
+  const board = document.createElement('div');
+  board.className = 'shelf-board';
+  wrap.appendChild(board);
+}
+
+async function deleteBook(id){
+  await DB.del(id);
+  books = books.filter(b=> b.id !== id);
+  renderShelf();
+}
+
+/* ==================== 阅读器 ==================== */
+/* 把书页序列构建成双页/跨页展开单元 */
+function buildSpreads(book){
+  const arr = [];
+  let i = 0;
+  const pages = book.pages;
+  while(i < pages.length){
+    const p = pages[i];
+    if(p.landscape){
+      arr.push({type:'spread', page:p});
+      i++;
+    }else{
+      const left = p;
+      const next = pages[i+1];
+      const right = (next && !next.landscape) ? next : null;
+      arr.push({type:'pair', left, right});
+      i += (right ? 2 : 1);
+    }
+  }
+  if(!arr.length) arr.push({type:'pair', left:null, right:null});
+  return arr;
+}
+
+async function openReader(id){
+  current = books.find(b=> b.id === id);
+  if(!current) return;
+  try{
+    if(current.kind === 'pdf'){
+      current.pdfDoc = await loadPdfDoc(current.pdfBytes);
+    }
+  }catch(err){
+    console.error(err); alert('PDF 打开失败：' + err.message);
+    current = null; return;
+  }
+  spreads = buildSpreads(current);
+  spreadIndex = 0;
+  $('shelfView').hidden = true;
+  $('readerView').hidden = false;
+  $('readerTitle').textContent = current.title;
+  if(current.author) $('readerTitle').dataset.author = current.author;
+  // 按钮显隐：手账可追加图片；小说可看目录
+  $('btnAddPages').hidden = current.kind !== 'album';
+  $('btnToc').hidden = current.kind !== 'book';
+  fitBook();
+  applyLamp();
+  renderSpread();
+}
+
+function backToShelf(){
+  if(current && current.pdfDoc){ current.pdfDoc.destroy().catch(()=>{}); }
+  if(current && current.pdfCache) current.pdfCache.clear();
+  current = null;
+  $('readerView').hidden = true;
+  $('shelfView').hidden = false;
+}
+$('btnBack').onclick = backToShelf;
+
+/* ---------- 灯光系统 ---------- */
+const lamp = {mode:'reading', brightness:1};
+function applyLamp(){
+  const rv = $('readerView');
+  rv.classList.remove('lamp-reading','lamp-incandescent','lamp-warm');
+  rv.classList.add('lamp-'+lamp.mode);
+  document.querySelectorAll('.lamp-btn').forEach(b=> b.classList.toggle('active', b.dataset.lamp===lamp.mode));
+  $('book').style.filter = `brightness(${lamp.brightness})`;
+}
+document.querySelectorAll('.lamp-btn').forEach(b=>{
+  b.onclick = ()=>{ lamp.mode = b.dataset.lamp; applyLamp(); };
+});
+$('lampBright').oninput = e=>{ lamp.brightness = ((e?e.target.value:100)/100); applyLamp(); };
+
+function fitBook(){
+  const wrap = $('bookWrap');
+  const availH = wrap.clientHeight - 20;
+  const availW = wrap.clientWidth - 120;
+  let ratio;
+  if(current.kind === 'album') ratio = current.tpl.ratio || 0.75;
+  else if(current.kind === 'pdf'){ ratio = current.ratio || 0.75; }
+  else ratio = 0.72;
+  let pageH = availH * 0.94;
+  let pageW = pageH * ratio;
+  if(pageW * 2 + 30 > availW){ pageW = availW * 0.47; pageH = pageW / ratio; }
+  const book = $('book');
+  book.style.width = (pageW * 2) + 'px';
+  book.style.height = pageH + 'px';
+}
+window.addEventListener('resize', ()=>{ if(current) fitBook(); });
+
+/* ---------- 页面内容渲染 ---------- */
+function pageInnerHTML(page){
+  if(!page) return '';
+  const hasText = page.html !== undefined || (page.images && page.images.length);
+  if(hasText){
+    const imgs = (page.images||[]).map(s=>`<img src="${s}">`).join('');
+    const titleHtml = (page.title && current.kind !== 'pdf') ? `<div class="chapter-title">${escapeHtml(page.title)}</div>` : '';
+    return `${titleHtml}<div class="chapter-body">${page.html||''}${imgs}</div>`;
+  }
+  return `<img src="${page.src}" alt="">`;
+}
+function fillPage(slot, page){
+  slot.classList.remove('blank','text-page');
+  if(!page){ slot.classList.add('blank'); slot.innerHTML=''; return; }
+  const isText = page.html !== undefined || (page.images && page.images.length);
+  if(isText) slot.classList.add('text-page');
+  slot.innerHTML = `<div class="page-inner">${pageInnerHTML(page)}</div>`;
+}
+function blankPage(slot){ slot.classList.add('blank'); slot.innerHTML=''; }
+function renderPdfSlot(slot, page){
+  if(!page) return blankPage(slot);
+  if(page.needRender) renderPdfPage(slot, page.pageNum);
+  else fillPage(slot, page);
+}
+
+/* PDF 按需渲染到指定槽位（canvas 缓存，反复翻阅不重绘） */
+async function renderPdfPage(slot, pageNum){
+  slot.classList.remove('blank','text-page');
+  try{
+    if(!current.pdfCache) current.pdfCache = new Map();
+    let canvas = current.pdfCache.get(pageNum);
+    if(!canvas){
+      const page = await current.pdfDoc.getPage(pageNum);
+      const bookEl = $('book');
+      const pw = (bookEl.clientWidth || 600)/2, ph = bookEl.clientHeight || 420;
+      const scale = Math.min(pw/page.viewport.width, ph/page.viewport.height) * 0.96;
+      const vp = page.getViewport({scale});
+      canvas = document.createElement('canvas');
+      canvas.width = vp.width; canvas.height = vp.height;
+      await page.render({canvasContext:canvas.getContext('2d'), viewport:vp}).promise;
+      if(current.pdfCache.size > 30){ const old=current.pdfCache.keys().next().value; current.pdfCache.delete(old); }
+      current.pdfCache.set(pageNum, canvas);
+    }
+    slot.innerHTML = '';
+    const inner = document.createElement('div');
+    inner.className = 'page-inner'; inner.style.padding = '0';
+    inner.appendChild(cloneNodePreservingCanvas(canvas)); slot.appendChild(inner);
+  }catch(e){ console.error(e); }
+}
+
+function renderSpread(){
+  const sp = spreads[spreadIndex];
+  const left = $('pageLeft'), right = $('pageRight');
+  left.style.display='flex'; right.style.display='flex';
+  if(current.kind === 'pdf'){
+    renderPdfSlot(left, sp.left);
+    renderPdfSlot(right, sp.right);
+    $('readerMeta').textContent = `第 ${spreadIndex+1} / ${spreads.length} 页`;
+    return;
+  }
+  if(sp.type === 'spread'){
+    left.innerHTML=''; right.innerHTML='';
+    left.classList.remove('blank','text-page'); right.classList.remove('blank','text-page');
+    $('book').querySelectorAll('.spread-face').forEach(e=>e.remove());
+    const face = document.createElement('div');
+    face.className = 'spread-face';
+    face.innerHTML = `<img src="${sp.page.src}" alt="">`;
+    $('book').appendChild(face);
+  }else{
+    $('book').querySelectorAll('.spread-face').forEach(e=>e.remove());
+    fillPage(left, sp.left);
+    fillPage(right, sp.right);
+  }
+  $('readerMeta').textContent = `第 ${spreadIndex+1} / ${spreads.length} 页`;
+}
+
+/* ---------- 仿真翻页 ---------- */
+/* 递归克隆节点，canvas 保留位图，避免翻页时重新解码/绘制 */
+function cloneNodePreservingCanvas(src){
+  const copy = src.cloneNode(false);
+  if(src.tagName === 'CANVAS'){
+    const c = document.createElement('canvas');
+    c.width = src.width; c.height = src.height;
+    c.getContext('2d').drawImage(src, 0, 0);
+    return c;
+  }
+  for(const child of src.childNodes) copy.appendChild(cloneNodePreservingCanvas(child));
+  return copy;
+}
+/* 正面：复用当前已渲染的槽位节点 */
+function cloneCurrentSpread(){
+  const holder = document.createElement('div');
+  holder.style.cssText = 'width:100%;height:100%;display:flex;';
+  const face = $('book').querySelector('.spread-face');
+  if(face){ holder.appendChild(cloneNodePreservingCanvas(face)); return holder; }
+  holder.appendChild(cloneNodePreservingCanvas($('pageLeft')));
+  holder.appendChild(cloneNodePreservingCanvas($('pageRight')));
+  return holder;
+}
+/* 背面：构建目标页（PDF 页不在翻页动画中绘制，结束后由 renderSpread 渲染） */
+function buildTargetSpread(sp){
+  const holder = document.createElement('div');
+  holder.style.cssText = 'width:100%;height:100%;display:flex;';
+  if(current.kind === 'pdf'){
+    holder.innerHTML = `
+      <div class="page left" style="width:50%;height:100%;"></div>
+      <div class="page right" style="width:50%;height:100%;"></div>`;
+    return holder;
+  }
+  if(sp.type === 'spread'){
+    holder.innerHTML = `<div class="spread-face"><img src="${sp.page.src}"></div>`;
+  }else{
+    holder.innerHTML = `
+      <div class="page left ${sp.left&&sp.left.html?'text-page':''}" style="width:50%;height:100%;"><div class="page-inner">${pageInnerHTML(sp.left)}</div></div>
+      <div class="page right ${sp.right&&sp.right.html?'text-page':''}" style="width:50%;height:100%;"><div class="page-inner">${pageInnerHTML(sp.right)}</div></div>`;
+  }
+  return holder;
+}
+
+function flip(dir){
+  if(animating) return;
+  const target = spreadIndex + dir;
+  if(target < 0 || target >= spreads.length) return;
+  animating = true;
+  const leaf = document.createElement('div');
+  leaf.className = 'leaf' + (dir===1?' shadow':'');
+  const front = document.createElement('div'); front.className='leaf-face front';
+  const back = document.createElement('div'); back.className='leaf-face leaf-back';
+  front.appendChild(cloneCurrentSpread());
+  back.appendChild(buildTargetSpread(spreads[target]));
+  leaf.appendChild(front); leaf.appendChild(back);
+  if(dir === -1){ leaf.style.transformOrigin='right center'; leaf.style.transform='rotateY(180deg)'; }
+  $('leafLayer').appendChild(leaf);
+  requestAnimationFrame(()=>{
+    leaf.style.transform = dir===1 ? 'rotateY(-180deg)' : 'rotateY(0deg)';
+  });
+  setTimeout(()=>{
+    spreadIndex = target;
+    renderSpread();
+    leaf.remove();
+    animating = false;
+  }, 560);
+}
+
+$('btnNext').onclick = (e)=>{ e.stopPropagation(); flip(1); };
+$('btnPrev').onclick = (e)=>{ e.stopPropagation(); flip(-1); };
+document.addEventListener('keydown', e=>{
+  if($('readerView').hidden) return;
+  if(e.key==='ArrowRight') flip(1);
+  if(e.key==='ArrowLeft') flip(-1);
+});
+$('bookWrap').addEventListener('click', e=>{
+  if(!current || animating) return;
+  const r = $('book').getBoundingClientRect();
+  if(e.clientX - r.left < r.width/2) flip(-1); else flip(1);
+});
+
+/* ---------- 目录 ---------- */
+$('btnToc').onclick = ()=>{
+  const list = $('tocList');
+  list.innerHTML = '';
+  // 章节起始页：按 chapters 标题在 pages 中定位
+  current.chapters.forEach((ch, ci)=>{
+    const start = current.pages.findIndex(p=> p.title === ch.title);
+    const idx = start < 0 ? ci : start;
+    const item = document.createElement('div');
+    item.className = 'toc-item';
+    item.innerHTML = `<span>${escapeHtml(ch.title)}</span><span class="toc-page">第 ${idx+1} 页</span>`;
+    item.onclick = ()=>{ spreadIndex = Math.min(idx, spreads.length-1); renderSpread(); $('tocModal').hidden=true; };
+    list.appendChild(item);
+  });
+  $('tocModal').hidden = false;
+};
+$('btnTocClose').onclick = ()=>{ $('tocModal').hidden = true; };
+
+/* ==================== 图片手账：新建 / 追加 ==================== */
+function openAlbumModal(){
+  albumMode = 'create';
+  pickedAlbumFiles = [];
+  $('albumTitle').value = '';
+  $('albumPickCount').textContent = '尚未选择图片';
+  $('albumModal').hidden = false;
+}
+function closeAlbumModal(){ $('albumModal').hidden = true; }
+$('btnNewAlbum').onclick = openAlbumModal;
+$('btnAlbumCancel').onclick = closeAlbumModal;
+$('albumDrop').onclick = ()=> $('albumFileInput').click();
+
+$('albumFileInput').onchange = async e=>{
+  const files = Array.from(e.target.files||[]);
+  if(albumMode === 'append' && current && current.kind === 'album'){
+    if(!files.length) return;
+    try{
+      for(const f of files){
+        const img = await readImageFile(f);
+        current.pages.push({id:uid(), src:img.src, w:img.w, h:img.h, landscape:img.w>img.h});
+      }
+      await DB.put(current);
+      spreads = buildSpreads(current);
+      if(spreadIndex >= spreads.length) spreadIndex = spreads.length-1;
+      renderSpread();
+    }catch(err){ alert('追加图片失败：' + err.message); }
+  }else{
+    pickedAlbumFiles = files;
+    $('albumPickCount').textContent = files.length ? `已选择 ${files.length} 张图片` : '尚未选择图片';
+  }
+  e.target.value = '';
+};
+
+$('btnAlbumCreate').onclick = async ()=>{
+  if(!pickedAlbumFiles.length){ alert('请先选择至少一张图片'); return; }
+  const name = $('albumTitle').value.trim() || pickedAlbumFiles[0].name.replace(/\.[^.]+$/,'') || '未命名手账';
+  $('btnAlbumCreate').disabled = true;
+  try{
+    const pages = []; let first = null;
+    for(let i=0;i<pickedAlbumFiles.length;i++){
+      const img = await readImageFile(pickedAlbumFiles[i]);
+      pages.push({id:uid(), src:img.src, w:img.w, h:img.h, landscape:img.w>img.h});
+      if(i===0) first = img;
+    }
+    const color = await sampleColor(first.src);
+    const tpl = {ratio:first.w/first.h, spine:color.rgb, text:color.text, bg:color.rgb};
+    const book = {id:uid(), kind:'album', title:name, author:'', createdAt:Date.now(), tpl, pages};
+    book.cover = {spine:color.rgb, text:color.text};
+    await DB.put(book);
+    books.push(book);
+    closeAlbumModal();
+    renderShelf();
+  }catch(err){ alert('导入图片失败：' + err.message); }
+  finally{ $('btnAlbumCreate').disabled = false; }
+};
+
+$('btnAddPages').onclick = ()=>{ albumMode='append'; $('albumFileInput').click(); };
+
+/* ==================== 电子书入口 ==================== */
+$('btnImportEbook').onclick = ()=> $('ebookInput').click();
+$('ebookInput').onchange = e=>{ importEbooks(e.target.files); e.target.value=''; };
+
+/* ==================== 启动 ==================== */
+(async function init(){
+  try{ books = await DB.all(); }catch(e){ books = []; }
+  renderShelf();
+})();
+</script>
+</body>
+</html>
