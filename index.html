@@ -20,7 +20,7 @@
 html,body{height:100%;}
 body{
   font-family:'Noto Serif SC','Noto Sans SC',serif;
-  background:radial-gradient(1200px 800px at 50% 20%, #4a3222 0%, #2b1c12 55%, #1d120b 100%);
+  background:#060403;
   color:var(--cream);
   overflow:hidden;
 }
@@ -105,10 +105,16 @@ input{font-family:inherit;}
 .reader-top .rt-meta{font-size:13px;color:#c9ab84;margin-left:12px;}
 .rt-left,.rt-right{display:flex;align-items:center;gap:12px;}
 
-.book-wrap{flex:1;display:flex;align-items:center;justify-content:center;padding:10px 60px 30px;position:relative;}
+.reader-body{flex:1;display:flex;min-height:0;position:relative;}
+.book-wrap{flex:1;display:flex;align-items:center;justify-content:center;padding:10px 24px 26px;position:relative;}
+/* 聚光氛围：四周暗，书页被灯光照亮 */
+.book-wrap::before{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:radial-gradient(ellipse 72% 82% at 50% 44%, rgba(255,238,205,.16), rgba(0,0,0,0) 68%);
+}
 .book{
-  position:relative;display:flex;perspective:2200px;
-  border-radius:6px;box-shadow:0 24px 34px rgba(0,0,0,.55);
+  position:relative;display:flex;perspective:2400px;
+  border-radius:6px;box-shadow:0 30px 50px rgba(0,0,0,.7);
 }
 /* 灯光主题：--page-bg 纸面 / --page-ink 墨色（稍灰的黑） */
 #readerView.lamp-reading{--page-bg:#f7f1e3;--page-ink:#3a332a;}
@@ -118,9 +124,16 @@ input{font-family:inherit;}
   width:50%;height:100%;position:relative;overflow:hidden;
   background:var(--page-bg,#f7f1e3);display:flex;align-items:center;justify-content:center;
 }
-.page.left{border-radius:6px 0 0 6px;box-shadow:inset -14px 0 24px rgba(80,50,20,.18);}
-.page.right{border-radius:0 6px 6px 0;box-shadow:inset 14px 0 24px rgba(80,50,20,.18);}
-.page .page-inner{width:100%;height:100%;padding:26px;display:flex;align-items:center;justify-content:center;}
+/* 书页被灯光照亮：中心偏亮、边缘渐暗 */
+.page::before{
+  content:"";position:absolute;inset:0;pointer-events:none;z-index:1;
+  background:radial-gradient(ellipse 92% 92% at 50% 38%, rgba(255,250,235,.22), rgba(20,10,0,.16) 100%);
+}
+.page.left{border-radius:6px 0 0 6px;box-shadow:inset -18px 0 26px rgba(60,36,14,.28);}
+.page.right{border-radius:0 6px 6px 0;box-shadow:inset 18px 0 26px rgba(60,36,14,.28);}
+.page .page-inner{width:100%;height:100%;position:relative;z-index:2;
+  padding:0.8cm 0.8cm 0.8cm 1.15cm;display:flex;align-items:center;justify-content:center;}
+.page.right .page-inner{padding:0.8cm 1.15cm 0.8cm 0.8cm;}
 .page img{max-width:100%;max-height:100%;object-fit:contain;border-radius:3px;box-shadow:0 4px 14px rgba(60,40,20,.25);}
 .page.blank::after{content:"";position:absolute;inset:0;background:linear-gradient(135deg,#fbf5e8,#efe4cb);}
 
@@ -137,11 +150,19 @@ input{font-family:inherit;}
 /* 翻页纸片 */
 .leaf-layer{position:absolute;inset:0;pointer-events:none;z-index:5;}
 .leaf{position:absolute;inset:0;transform-style:preserve-3d;transform-origin:left center;
-  transition:transform .55s cubic-bezier(.3,.7,.3,1);will-change:transform;}
+  transition:transform .6s cubic-bezier(.22,.61,.36,1);will-change:transform;}
 .leaf .leaf-face{position:absolute;inset:0;backface-visibility:hidden;overflow:hidden;display:flex;align-items:center;justify-content:center;}
 .leaf .leaf-back{transform:rotateY(180deg);}
 .leaf .leaf-face img{max-width:100%;max-height:100%;object-fit:contain;}
-.leaf.shadow{box-shadow:-10px 0 24px rgba(0,0,0,.3);}
+/* 翻起纸面下方的柔和暗部，模拟实体书页弧度 */
+.leaf .leaf-face::after{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(90deg, rgba(15,8,2,.28), rgba(15,8,2,0) 38%);
+}
+.leaf.flip-back .leaf-face::after{
+  background:linear-gradient(-90deg, rgba(15,8,2,.28), rgba(15,8,2,0) 38%);
+}
+.leaf.shadow{box-shadow:-14px 0 30px rgba(0,0,0,.38);}
 .page-inner{will-change:transform;}
 
 /* 翻页按钮 */
@@ -154,14 +175,30 @@ input{font-family:inherit;}
 .nav-btn.prev{left:8px;}
 .nav-btn.next{right:8px;}
 
-/* 灯光控件 */
-.lamp-bar{display:flex;align-items:center;gap:8px;background:rgba(0,0,0,.22);padding:6px 10px;border-radius:12px;}
-.lamp-btn{
-  width:32px;height:32px;border-radius:8px;background:transparent;color:var(--cream);
-  font-size:15px;display:flex;align-items:center;justify-content:center;border:1px solid transparent;
+/* 右侧竖排工具栏 */
+.side-bar{
+  width:76px;flex-direction:column;display:flex;align-items:center;gap:18px;
+  padding:20px 10px;border-left:1px solid rgba(255,220,170,.12);
+  background:linear-gradient(180deg,rgba(22,13,8,.55),rgba(9,5,3,.6));
 }
+.lamp-group{display:flex;flex-direction:column;align-items:center;gap:12px;}
+.lamp-btn{
+  width:38px;height:38px;border-radius:11px;background:transparent;color:var(--cream);
+  font-size:16px;display:flex;align-items:center;justify-content:center;border:1px solid transparent;
+  transition:background .15s,border-color .15s;
+}
+.lamp-btn:hover{background:rgba(255,255,255,.08);}
 .lamp-btn.active{background:rgba(217,168,95,.28);border-color:rgba(255,220,170,.4);}
-#lampBright{width:90px;accent-color:#d9a85f;cursor:pointer;}
+/* 竖直亮度滑杆 */
+#lampBright{
+  writing-mode:vertical-lr;width:6px;height:124px;accent-color:#d9a85f;cursor:pointer;
+}
+.tool-btn{
+  width:60px;padding:10px 4px;border-radius:11px;font-size:13px;letter-spacing:1px;white-space:nowrap;
+  background:rgba(255,255,255,.07);color:var(--cream);border:1px solid rgba(255,220,170,.22);
+  display:flex;flex-direction:column;align-items:center;gap:6px;line-height:1.2;
+}
+.tool-btn:hover{background:rgba(255,255,255,.14);}
 
 /* ============ 弹窗 ============ */
 .modal-mask{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:100;display:flex;align-items:center;justify-content:center;}
@@ -221,25 +258,27 @@ input{font-family:inherit;}
       <span class="rt-title" id="readerTitle"></span>
       <span class="rt-meta" id="readerMeta"></span>
     </div>
-    <div class="rt-right">
-      <div class="lamp-bar">
+  </div>
+  <div class="reader-body">
+    <div class="book-wrap" id="bookWrap">
+      <button class="nav-btn prev" id="btnPrev">‹</button>
+      <div class="book" id="book">
+        <div class="page left" id="pageLeft"></div>
+        <div class="page right" id="pageRight"></div>
+        <div class="leaf-layer" id="leafLayer"></div>
+      </div>
+      <button class="nav-btn next" id="btnNext">›</button>
+    </div>
+    <aside class="side-bar">
+      <div class="lamp-group">
         <button class="lamp-btn active" data-lamp="reading" title="阅读灯">📖</button>
         <button class="lamp-btn" data-lamp="incandescent" title="白炽灯">💡</button>
         <button class="lamp-btn" data-lamp="warm" title="暖光灯">🏮</button>
-        <input type="range" id="lampBright" min="30" max="100" value="100" title="灯光亮度">
+        <input type="range" id="lampBright" orient="vertical" min="30" max="100" value="100" title="灯光亮度">
       </div>
-      <button class="btn ghost" id="btnToc" hidden>📑 目录</button>
-      <button class="btn ghost" id="btnAddPages" hidden>＋ 追加图片</button>
-    </div>
-  </div>
-  <div class="book-wrap" id="bookWrap">
-    <button class="nav-btn prev" id="btnPrev">‹</button>
-    <div class="book" id="book">
-      <div class="page left" id="pageLeft"></div>
-      <div class="page right" id="pageRight"></div>
-      <div class="leaf-layer" id="leafLayer"></div>
-    </div>
-    <button class="nav-btn next" id="btnNext">›</button>
+      <button class="tool-btn" id="btnToc" hidden>📑 目录</button>
+      <button class="tool-btn" id="btnAddPages" hidden>＋ 追加图片</button>
+    </aside>
   </div>
 </main>
 
@@ -741,6 +780,8 @@ async function openReader(id){
   // 按钮显隐：手账可追加图片；小说可看目录
   $('btnAddPages').hidden = current.kind !== 'album';
   $('btnToc').hidden = current.kind !== 'book';
+  $('btnImportEbook').hidden = true;
+  $('btnNewAlbum').hidden = true;
   fitBook();
   applyLamp();
   renderSpread();
@@ -752,6 +793,8 @@ function backToShelf(){
   current = null;
   $('readerView').hidden = true;
   $('shelfView').hidden = false;
+  $('btnImportEbook').hidden = false;
+  $('btnNewAlbum').hidden = false;
 }
 $('btnBack').onclick = backToShelf;
 
@@ -771,15 +814,15 @@ $('lampBright').oninput = e=>{ lamp.brightness = ((e?e.target.value:100)/100); a
 
 function fitBook(){
   const wrap = $('bookWrap');
-  const availH = wrap.clientHeight - 20;
-  const availW = wrap.clientWidth - 120;
+  const availH = wrap.clientHeight - 16;
+  const availW = wrap.clientWidth - 40;
   let ratio;
   if(current.kind === 'album') ratio = current.tpl.ratio || 0.75;
   else if(current.kind === 'pdf'){ ratio = current.ratio || 0.75; }
   else ratio = 0.72;
-  let pageH = availH * 0.94;
+  let pageH = availH * 0.98;
   let pageW = pageH * ratio;
-  if(pageW * 2 + 30 > availW){ pageW = availW * 0.47; pageH = pageW / ratio; }
+  if(pageW * 2 + 24 > availW){ pageW = availW * 0.48; pageH = pageW / ratio; }
   const book = $('book');
   book.style.width = (pageW * 2) + 'px';
   book.style.height = pageH + 'px';
@@ -911,7 +954,7 @@ function flip(dir){
   if(target < 0 || target >= spreads.length) return;
   animating = true;
   const leaf = document.createElement('div');
-  leaf.className = 'leaf' + (dir===1?' shadow':'');
+  leaf.className = 'leaf' + (dir===1?' shadow':' flip-back');
   const front = document.createElement('div'); front.className='leaf-face front';
   const back = document.createElement('div'); back.className='leaf-face leaf-back';
   front.appendChild(cloneCurrentSpread());
@@ -927,7 +970,7 @@ function flip(dir){
     renderSpread();
     leaf.remove();
     animating = false;
-  }, 560);
+  }, 600);
 }
 
 $('btnNext').onclick = (e)=>{ e.stopPropagation(); flip(1); };
