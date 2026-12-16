@@ -99,14 +99,16 @@ input{font-family:inherit;}
 .empty-actions{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;}
 
 /* ============ 阅读器视图 ============ */
-#readerView{height:calc(100% - 64px);display:flex;flex-direction:column;}
-.reader-top{display:flex;align-items:center;justify-content:space-between;padding:14px 28px;gap:16px;}
-.reader-top .rt-title{font-size:17px;font-weight:700;letter-spacing:2px;}
-.reader-top .rt-meta{font-size:13px;color:#c9ab84;margin-left:12px;}
-.rt-left,.rt-right{display:flex;align-items:center;gap:12px;}
-
+#readerView{height:100%;display:flex;flex-direction:column;}
 .reader-body{flex:1;display:flex;min-height:0;position:relative;}
-.book-wrap{flex:1;display:flex;align-items:center;justify-content:center;padding:10px 24px 26px;position:relative;}
+.book-wrap{flex:1;display:flex;align-items:center;justify-content:center;padding:18px 24px;position:relative;}
+/* 悬浮返回按钮：左上角小尺寸 */
+.back-fab{position:absolute;top:16px;left:16px;width:38px;height:38px;border-radius:11px;
+  background:rgba(20,12,7,.55);border:1px solid rgba(255,220,170,.25);color:var(--cream);
+  font-size:18px;display:flex;align-items:center;justify-content:center;z-index:20;backdrop-filter:blur(6px);}
+.back-fab:hover{background:rgba(255,255,255,.14);}
+/* 页码角标：右下角 */
+.page-meta{position:absolute;right:24px;bottom:16px;font-size:12px;color:#c9ab84;letter-spacing:1px;z-index:20;}
 /* 聚光氛围：书页周围一圈暖柔光，外围纯黑 */
 .book-wrap::before{
   content:"";position:absolute;inset:0;pointer-events:none;
@@ -134,8 +136,8 @@ input{font-family:inherit;}
 .page.left{border-radius:6px 0 0 6px;box-shadow:inset -20px 0 28px rgba(70,38,12,.36);}
 .page.right{border-radius:0 6px 6px 0;box-shadow:inset 20px 0 28px rgba(70,38,12,.36);}
 .page .page-inner{width:100%;height:100%;position:relative;z-index:2;
-  padding:0.8cm 0.8cm 0.8cm 1.15cm;display:flex;align-items:center;justify-content:center;}
-.page.right .page-inner{padding:0.8cm 1.15cm 0.8cm 0.8cm;}
+  padding:0.9cm 0.8cm 0.9cm 1.15cm;display:flex;align-items:center;justify-content:center;}
+.page.right .page-inner{padding:0.9cm 1.15cm 0.9cm 0.8cm;}
 .page img{max-width:100%;max-height:100%;object-fit:contain;border-radius:3px;box-shadow:0 4px 14px rgba(60,40,20,.25);}
 .page.blank::after{content:"";position:absolute;inset:0;background:linear-gradient(135deg,#fbf5e8,#efe4cb);}
 
@@ -243,7 +245,7 @@ input{font-family:inherit;}
 </head>
 <body>
 
-<header class="topbar">
+<header class="topbar" id="topbar">
   <div class="brand">
     <div class="logo">📖</div>
     <h1>我的书架<small>电子书 · 手账 · 仿真翻页</small></h1>
@@ -259,15 +261,11 @@ input{font-family:inherit;}
 
 <!-- 阅读器视图 -->
 <main id="readerView" hidden>
-  <div class="reader-top">
-    <div class="rt-left">
-      <button class="btn ghost" id="btnBack">← 返回书架</button>
-      <span class="rt-title" id="readerTitle"></span>
-      <span class="rt-meta" id="readerMeta"></span>
-    </div>
-  </div>
   <div class="reader-body">
     <div class="book-wrap" id="bookWrap">
+      <span id="readerTitle" hidden></span>
+      <button class="back-fab" id="btnBack" title="返回书架">←</button>
+      <span class="page-meta" id="readerMeta"></span>
       <button class="nav-btn prev" id="btnPrev">‹</button>
       <div class="book" id="book">
         <div class="page left" id="pageLeft"></div>
@@ -782,6 +780,7 @@ async function openReader(id){
   spreadIndex = 0;
   $('shelfView').hidden = true;
   $('readerView').hidden = false;
+  $('topbar').hidden = true;
   $('readerTitle').textContent = current.title;
   if(current.author) $('readerTitle').dataset.author = current.author;
   // 按钮显隐：手账可追加图片；小说可看目录
@@ -800,6 +799,7 @@ function backToShelf(){
   current = null;
   $('readerView').hidden = true;
   $('shelfView').hidden = false;
+  $('topbar').hidden = false;
   $('btnImportEbook').hidden = false;
   $('btnNewAlbum').hidden = false;
 }
